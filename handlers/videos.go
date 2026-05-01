@@ -1,10 +1,10 @@
 package handlers
 
 import (
+	"io"
 	scraper "instafix/handlers/scraper"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -25,16 +25,45 @@ func Videos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Redirect to image URL
 	if mediaNum > len(item.Medias) {
+		http.NotFound(w, r)
 		return
 	}
 	videoURL := item.Medias[max(1, mediaNum)-1].URL
 
-	// Redirect to proxy if not TelegramBot in User-Agent
-	if strings.Contains(r.Header.Get("User-Agent"), "TelegramBot") {
-		http.Redirect(w, r, videoURL, http.StatusFound)
+	method := http.MethodGet
+	if r.Method == http.MethodHead {
+		method = http.MethodHead
+	}
+
+	req, err := http.NewRequest(method, videoURL, nil)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, VideoProxyAddr+videoURL, http.StatusFound)
+	req.Header.Set("User-Agent", "Mozilla/5.0")
+	if rangeHeader := r.Header.Get("Range"); rangeHeader != "" {
+		req.Header.Set("Range", rangeHeader)
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	defer resp.Body.Close()
+
+	for _, header := range []string{"Content-Type", "Content-Length", "Accept-Ranges", "Content-Range"} {
+		if value := resp.Header.Get(header); value != "" {
+			w.Header().Set(header, value)
+		}
+	}
+	if w.Header().Get("Content-Type") == "" {
+		w.Header().Set("Content-Type", "video/mp4")
+	}
+	w.WriteHeader(resp.StatusCode)
+
+	if r.Method != http.MethodHead {
+		_, _ = io.Copy(w, resp.Body)
+	}
 }

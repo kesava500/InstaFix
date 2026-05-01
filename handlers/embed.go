@@ -170,6 +170,7 @@ func Embed(w http.ResponseWriter, r *http.Request) {
 		sb.WriteString("/")
 		sb.WriteString(strconv.Itoa(max(1, mediaNum)))
 		viewsData.VideoURL = baseURL + sb.String()
+		viewsData.ImageURL = viewsData.VideoURL
 		viewsData.Width = 720
 		viewsData.Height = 1280
 

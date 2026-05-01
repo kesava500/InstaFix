@@ -65,6 +65,9 @@ func Embed(v *model.ViewsData, wr io.Writer) {
 	if v.VideoURL != "" || v.ImageURL != "" {
 		buffer.WriteString(embed__17)
 	}
+	if v.VideoURL != "" {
+		buffer.WriteString(`<meta property="og:type" content="video.other"/>`)
+	}
 	buffer.WriteString(embed__1)
 	WriteEscString(v.URL, buffer)
 	buffer.WriteString(embed__2)
