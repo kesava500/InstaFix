@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM --platform=$BUILDPLATFORM golang:1.23 as app-builder
+FROM golang:1.23 as app-builder
 
 # Set destination for COPY
 WORKDIR /app
@@ -24,7 +24,7 @@ COPY views/ ./views/
 ARG TARGETARCH
 
 # Build
-RUN GOOS=linux GOARCH=$TARGETARCH go build -tags netgo,osusergo -ldflags '-extldflags "-static"'
+RUN go build -tags netgo,osusergo -ldflags '-extldflags "-static"'
 
 # Run in scratch container
 FROM scratch

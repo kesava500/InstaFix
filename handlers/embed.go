@@ -133,6 +133,12 @@ func Embed(w http.ResponseWriter, r *http.Request) {
 	var sb strings.Builder
 	sb.Grow(32) // 32 bytes should be enough for most cases
 
+	scheme := "http"
+	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+		scheme = "https"
+	}
+	baseURL := scheme + "://" + r.Host
+
 	viewsData.Title = "@" + item.Username
 	// Gallery do not have any caption
 	if !isGallery {
@@ -149,27 +155,25 @@ func Embed(w http.ResponseWriter, r *http.Request) {
 		viewsData.Card = "summary_large_image"
 		sb.WriteString("/grid/")
 		sb.WriteString(postID)
-		viewsData.ImageURL = sb.String()
+		viewsData.ImageURL = baseURL + sb.String()
 	case isImage:
 		viewsData.Card = "summary_large_image"
 		sb.WriteString("/images/")
 		sb.WriteString(postID)
 		sb.WriteString("/")
 		sb.WriteString(strconv.Itoa(max(1, mediaNum)))
-		viewsData.ImageURL = sb.String()
+		viewsData.ImageURL = baseURL + sb.String()
 	default:
 		viewsData.Card = "player"
 		sb.WriteString("/videos/")
 		sb.WriteString(postID)
 		sb.WriteString("/")
 		sb.WriteString(strconv.Itoa(max(1, mediaNum)))
-		viewsData.VideoURL = sb.String()
+		viewsData.VideoURL = baseURL + sb.String()
+		viewsData.Width = 720
+		viewsData.Height = 1280
 
-		scheme := "http"
-		if r.TLS != nil {
-			scheme = "https"
-		}
-		viewsData.OEmbedURL = scheme + "://" + r.Host + "/oembed?text=" + url.QueryEscape(viewsData.Description) + "&url=" + viewsData.URL
+		viewsData.OEmbedURL = baseURL + "/oembed?text=" + url.QueryEscape(viewsData.Description) + "&url=" + viewsData.URL
 	}
 	if isDirect {
 		http.Redirect(w, r, sb.String(), http.StatusFound)
