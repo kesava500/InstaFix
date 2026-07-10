@@ -268,8 +268,10 @@ func (i *InstaData) ScrapeData() error {
 
 	var gqlData gjson.Result
 	videoBlocked := bytes.Contains(body, []byte("WatchOnInstagram"))
-	// Scrape from GraphQL API only if video is blocked or embed data is empty
-	if videoBlocked || len(body) == 0 {
+	// A successful HTTP response can still be Instagram's login/challenge shell.
+	// Fall through to GraphQL whenever the embed page did not contain usable
+	// media data, not only when it carries the legacy video-blocked marker.
+	if videoBlocked || (!timeSliceData.Exists() && !embedData.Exists()) {
 		gqlValue, err := scrapeFromGQL(i.PostID)
 		if err != nil {
 			slog.Error("Failed to scrape data from scrapeFromGQL", "postID", i.PostID, "err", err)
