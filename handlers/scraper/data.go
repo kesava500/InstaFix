@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -52,7 +53,18 @@ type InstaData struct {
 
 func init() {
 	var err error
-	transport = gzhttp.Transport(http.DefaultTransport, gzhttp.TransportAlwaysDecompress(true))
+	// Only Instagram metadata requests use the optional residential proxy.
+	// Media delivery continues to use direct egress, avoiding accidental proxy
+	// costs for potentially large video/image files.
+	scrapeTransport := http.DefaultTransport.(*http.Transport).Clone()
+	if proxyURL := strings.TrimSpace(os.Getenv("INSTAGRAM_PROXY_URL")); proxyURL != "" {
+		proxy, parseErr := url.Parse(proxyURL)
+		if parseErr != nil || proxy.Scheme == "" || proxy.Host == "" {
+			panic("INSTAGRAM_PROXY_URL must be a valid proxy URL")
+		}
+		scrapeTransport.Proxy = http.ProxyURL(proxy)
+	}
+	transport = gzhttp.Transport(scrapeTransport, gzhttp.TransportAlwaysDecompress(true))
 	transportNoProxy = http.DefaultTransport.(*http.Transport).Clone()
 	transportNoProxy.Proxy = nil // Skip any proxy
 
