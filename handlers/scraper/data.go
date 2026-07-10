@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bufio"
 	"bytes"
 	_ "embed"
 	"errors"
@@ -64,7 +65,11 @@ func init() {
 		}
 		scrapeTransport.Proxy = http.ProxyURL(proxy)
 	}
-	transport = gzhttp.Transport(scrapeTransport, gzhttp.TransportAlwaysDecompress(true))
+	baseTransport := gzhttp.Transport(scrapeTransport, gzhttp.TransportAlwaysDecompress(true))
+	transport = instagramSessionTransport{
+		base:         baseTransport,
+		cookieHeader: loadInstagramCookieHeader(os.Getenv("INSTAGRAM_COOKIES_FILE")),
+	}
 	transportNoProxy = http.DefaultTransport.(*http.Transport).Clone()
 	transportNoProxy.Proxy = nil // Skip any proxy
 
@@ -72,6 +77,69 @@ func init() {
 	if err != nil {
 		panic(err)
 	}
+}
+
+// instagramSessionTransport adds an exported browser session only to Instagram
+// metadata requests. It intentionally never adds it to CDN/media hosts.
+type instagramSessionTransport struct {
+	base         http.RoundTripper
+	cookieHeader string
+}
+
+func (t instagramSessionTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if t.cookieHeader == "" || !strings.HasSuffix(strings.ToLower(req.URL.Hostname()), "instagram.com") {
+		return t.base.RoundTrip(req)
+	}
+
+	requestCopy := req.Clone(req.Context())
+	requestCopy.Header = req.Header.Clone()
+	requestCopy.Header.Set("Cookie", t.cookieHeader)
+	return t.base.RoundTrip(requestCopy)
+}
+
+// loadInstagramCookieHeader accepts the Netscape cookies.txt format produced by
+// browser exporters. The cookie value is never logged.
+func loadInstagramCookieHeader(filePath string) string {
+	if strings.TrimSpace(filePath) == "" {
+		return ""
+	}
+
+	file, err := os.Open(filePath)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			slog.Error("Could not read Instagram cookie file", "err", err)
+		}
+		return ""
+	}
+	defer file.Close()
+
+	cookies := make([]string, 0)
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || (strings.HasPrefix(line, "#") && !strings.HasPrefix(line, "#HttpOnly_")) {
+			continue
+		}
+
+		fields := strings.Split(line, "\t")
+		if len(fields) != 7 {
+			continue
+		}
+		domain := strings.TrimPrefix(strings.ToLower(fields[0]), "#httponly_")
+		if domain != "instagram.com" && !strings.HasSuffix(domain, ".instagram.com") {
+			continue
+		}
+
+		name, value := strings.TrimSpace(fields[5]), strings.TrimSpace(fields[6])
+		if name != "" && value != "" {
+			cookies = append(cookies, name+"="+value)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		slog.Error("Could not parse Instagram cookie file", "err", err)
+		return ""
+	}
+	return strings.Join(cookies, "; ")
 }
 
 func GetData(postID string) (*InstaData, error) {
