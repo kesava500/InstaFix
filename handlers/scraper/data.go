@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -43,6 +44,22 @@ var zstdDict []byte
 type Media struct {
 	TypeName string
 	URL      string
+}
+
+// PlayableCandidate also rejects old cached thumbnails without migrating the wire format.
+func (m Media) PlayableCandidate() bool {
+	if m.URL == "" || strings.Contains(m.TypeName, "Image") {
+		return false
+	}
+	u, err := url.Parse(m.URL)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return false
+	}
+	switch strings.ToLower(path.Ext(u.Path)) {
+	case ".jpeg", ".jpg", ".webp", ".png", ".gif", ".avif":
+		return false
+	}
+	return true
 }
 
 type InstaData struct {
@@ -183,6 +200,9 @@ func GetData(postID string) (*InstaData, error) {
 
 		// Replace all media urls cdn to scontent.cdninstagram.com
 		for n, media := range item.Medias {
+			if media.URL == "" {
+				continue
+			}
 			u, err := url.Parse(media.URL)
 			if err != nil {
 				slog.Error("Failed to parse media URL", "postID", item.PostID, "err", err)
@@ -391,7 +411,9 @@ func (i *InstaData) ScrapeData() error {
 			m = m.Get("node")
 		}
 		mediaURL := m.Get("video_url")
-		if !mediaURL.Exists() {
+		// A missing stream must not turn the display cover into video. Keep
+		// the empty slot so later carousel indices still address the same item.
+		if !mediaURL.Exists() && !strings.Contains(m.Get("__typename").String(), "Video") && !m.Get("is_video").Bool() {
 			mediaURL = m.Get("display_url")
 		}
 		i.Medias = append(i.Medias, Media{
@@ -440,9 +462,11 @@ func scrapeFromEmbedHTML(embedHTML []byte) (string, error) {
 
 	// Get media URL
 	typename := "GraphImage"
+	field := "display_url"
 	embedMedia := doc.Find(".EmbeddedMediaImage")
 	if embedMedia.Length() == 0 {
 		typename = "GraphVideo"
+		field = "video_url"
 		embedMedia = doc.Find(".EmbeddedMediaVideo")
 	}
 	mediaURL, ok := embedMedia.Attr("src")
@@ -471,7 +495,7 @@ func scrapeFromEmbedHTML(embedHTML []byte) (string, error) {
 	return `{
 		"shortcode_media": {
 			"owner": {"username": "` + username + `"},
-			"node": {"__typename": "` + typename + `", "display_url": "` + mediaURL + `"},
+			"node": {"__typename": "` + typename + `", "` + field + `": ` + utils.EscapeJSONString(mediaURL) + `},
 			"edge_media_to_caption": {"edges": [{"node": {"text": ` + utils.EscapeJSONString(caption) + `}}]},
 			"dimensions": {"height": null, "width": null},
 			"video_blocked": ` + videoBlocked + `

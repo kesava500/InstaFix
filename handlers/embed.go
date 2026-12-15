@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	scraper "instafix/handlers/scraper"
 	"instafix/utils"
@@ -12,6 +13,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -29,8 +31,14 @@ func mediaidToCode(mediaID int) string {
 	return shortCode
 }
 
-func getSharePostID(postID string) (string, error) {
-	req, err := http.NewRequest("HEAD", "https://www.instagram.com/share/reel/"+postID+"/", nil)
+func getSharePostID(parent context.Context, postID string, isPost bool) (string, error) {
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+	defer cancel()
+	kind := "reel"
+	if isPost {
+		kind = "p"
+	}
+	req, err := http.NewRequestWithContext(ctx, "HEAD", "https://www.instagram.com/share/"+kind+"/"+postID+"/", nil)
 	if err != nil {
 		return postID, err
 	}
@@ -97,7 +105,7 @@ func Embed(w http.ResponseWriter, r *http.Request) {
 		}
 		postID = mediaidToCode(mediaID)
 	} else if strings.Contains(r.URL.Path, "/share/") {
-		postID, err = getSharePostID(postID)
+		postID, err = getSharePostID(r.Context(), postID, strings.HasPrefix(r.URL.Path, "/share/p/"))
 		if err != nil && len(scraper.RemoteScraperAddr) == 0 {
 			slog.Error("Failed to get new postID from share URL", "postID", postID, "err", err)
 			viewsData.Description = "Failed to get new postID from share URL"
@@ -148,8 +156,13 @@ func Embed(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	typename := item.Medias[max(1, mediaNum)-1].TypeName
+	selected := item.Medias[max(1, mediaNum)-1]
+	typename := selected.TypeName
 	isImage := strings.Contains(typename, "Image") || strings.Contains(typename, "StoryVideo")
+	if selected.URL == "" || (!isImage && !selected.PlayableCandidate()) {
+		http.NotFound(w, r)
+		return
+	}
 	switch {
 	case mediaNum == 0 && isImage && len(item.Medias) > 1:
 		viewsData.Card = "summary_large_image"
