@@ -394,7 +394,8 @@ func (i *InstaData) ScrapeData() error {
 	}
 
 	media := []gjson.Result{item}
-	if item.Get("edge_sidecar_to_children").Exists() {
+	carousel := item.Get("edge_sidecar_to_children").Exists()
+	if carousel {
 		media = item.Get("edge_sidecar_to_children.edges").Array()
 	}
 
@@ -411,13 +412,22 @@ func (i *InstaData) ScrapeData() error {
 			m = m.Get("node")
 		}
 		mediaURL := m.Get("video_url")
+		typename := m.Get("__typename").String()
+		video := m.Get("is_video")
+		// Some carousel children omit __typename. Only an explicit JSON false
+		// identifies a still; a missing flag could mean a video's cover.
+		if carousel && typename == "" && video.Type == gjson.False && mediaURL.Type == gjson.Null {
+			if display := m.Get("display_url"); display.Type == gjson.String && display.Str != "" {
+				typename, mediaURL = "GraphImage", display
+			}
+		}
 		// A missing stream must not turn the display cover into video. Keep
 		// the empty slot so later carousel indices still address the same item.
-		if !mediaURL.Exists() && !strings.Contains(m.Get("__typename").String(), "Video") && !m.Get("is_video").Bool() {
+		if !mediaURL.Exists() && !strings.Contains(typename, "Video") && !video.Bool() {
 			mediaURL = m.Get("display_url")
 		}
 		i.Medias = append(i.Medias, Media{
-			TypeName: m.Get("__typename").String(),
+			TypeName: typename,
 			URL:      mediaURL.String(),
 		})
 	}
