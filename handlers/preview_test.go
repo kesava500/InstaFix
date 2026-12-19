@@ -73,6 +73,12 @@ func TestPreview(t *testing.T) {
 			r := httptest.NewRequest("GET", tc.path, nil)
 			r.Header.Set("User-Agent", "python-httpx")
 			router.ServeHTTP(w, r)
+			if !strings.HasPrefix(tc.path, "/videos/") {
+				count := w.Header().Get("X-InstaFix-Media-Count")
+				if (tc.status == 200 && count != "5") || (tc.status != 200 && count != "") {
+					t.Errorf("wrong carousel size header: %q", count)
+				}
+			}
 			if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.want) {
 				t.Fatalf("wrong preview status or media: %d", w.Code)
 			}

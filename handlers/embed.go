@@ -194,5 +194,7 @@ func Embed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Report the original slide count (including videos), not the grid size.
+	w.Header().Set("X-InstaFix-Media-Count", strconv.Itoa(len(item.Medias)))
 	views.Embed(viewsData, w)
 }
